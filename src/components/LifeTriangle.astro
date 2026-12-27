@@ -1,0 +1,507 @@
+---
+import { labelShift, type Point } from '../utils/lifeTriangle';
+
+interface Props {
+  // Точка — [слева направо, сверху вниз] в процентах поля.
+
+  /** Чего хочу я. */
+  individual?: Point;
+  /** Чего хотим мы с другими. */
+  social?: Point;
+  /** Как живу сейчас. */
+  reality?: Point;
+  /** Прошлый треугольник пунктиром, в том же порядке: я, другие, реальность. */
+  previous?: [Point, Point, Point];
+  /** Подписи вершин, в том же порядке. */
+  labels?: [string, string, string];
+}
+
+const {
+  individual = [36, 23],
+  social = [73, 29],
+  reality = [40, 77],
+  previous,
+  labels = ['Индивидуальный я', 'Социальный я', 'Реальность'],
+} = Astro.props;
+
+const points = [individual, social, reality];
+const names = ['individual', 'social', 'reality'];
+
+const middle: Point = [
+  points.reduce((sum, point) => sum + point[0], 0) / 3,
+  points.reduce((sum, point) => sum + point[1], 0) / 3,
+];
+---
+
+<figure class="life">
+  {/* В RSS скриптов нет, там вместо поля остаётся эта строка. */}
+  <p hidden>Здесь интерактивный треугольник, он работает только на сайте.</p>
+
+  <life-triangle>
+    <div class="field" data-feed-skip>
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        {previous && <polygon class="previous" points={previous.join(' ')} />}
+        <polygon class="shape" points={points.join(' ')}></polygon>
+      </svg>
+
+      <span
+        class="middle"
+        style={`--x: ${middle[0]}; --y: ${middle[1]}`}
+        aria-hidden="true">
+      </span>
+
+      {
+        points.map(([x, y], index) => (
+          <button
+            class:list={['vertex', { 'is-below': y > middle[1] }]}
+            type="button"
+            data-name={names[index]}
+            aria-roledescription="вершина, двигается стрелками"
+            style={`--x: ${x}; --y: ${y}; --shift: ${labelShift([x, y], middle)}`}>
+            <span class="label">{labels[index]}</span>
+          </button>
+        ))
+      }
+    </div>
+
+    <div data-feed-skip>
+      <button class="reset" type="button">Вернуть как было</button>
+    </div>
+
+    {
+      /* Только в dev: натаскал треугольник, нажал, вставил в пост. */
+      import.meta.env.DEV && (
+        <button class="params" type="button" title="Скопировать">
+          <code />
+        </button>
+      )
+    }
+  </life-triangle>
+
+  {
+    Astro.slots.has('default') && (
+      <figcaption>
+        <slot />
+      </figcaption>
+    )
+  }
+</figure>
+
+<style>
+  .life {
+    max-width: 520px;
+    margin-inline: auto;
+  }
+
+  life-triangle {
+    display: block;
+    text-align: center;
+  }
+
+  /* Точка сетки — середина каждых десяти процентов: 5, 15, 25… */
+  .field {
+    position: relative;
+    aspect-ratio: 1;
+    background: radial-gradient(
+        circle,
+        var(--color-rule) 1px,
+        transparent 1.5px
+      )
+      0 0 / 10% 10%;
+  }
+
+  svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  polygon {
+    stroke: var(--color-ink);
+    stroke-width: 2px;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .shape {
+    fill: var(--color-hover);
+  }
+
+  .previous {
+    fill: none;
+    stroke-dasharray: 6 6;
+    opacity: 0.45;
+  }
+
+  .middle,
+  .vertex {
+    position: absolute;
+    left: calc(var(--x) * 1%);
+    top: calc(var(--y) * 1%);
+    transform: translate(-50%, -50%);
+  }
+
+  .middle {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-ink);
+  }
+
+  /* Кружок маленький, а хватать удобно: сама кнопка под размер пальца.
+     Прокрутку гасим только на вершинах — по полю страница листается. */
+  .vertex {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .vertex::before {
+    content: '';
+    width: 20px;
+    height: 20px;
+    border: 2px solid var(--color-ink);
+    border-radius: 50%;
+    background: radial-gradient(
+      circle,
+      var(--color-ink) 3px,
+      var(--color-bg) 3.5px
+    );
+  }
+
+  .vertex:hover::before,
+  .vertex.is-dragging::before {
+    background: var(--color-ink);
+  }
+
+  .vertex.is-dragging {
+    z-index: 1;
+  }
+
+  .field.is-dragging,
+  .field.is-dragging .vertex {
+    cursor: grabbing;
+  }
+
+  .vertex:focus-visible {
+    outline: none;
+  }
+
+  .vertex:focus-visible::before {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  /* --shift — какая доля подписи лежит левее вершины, см. labelShift. */
+  .label {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% - 8px + var(--push, 0px));
+    padding-inline: var(--space-2xs);
+    transform: translateX(calc(var(--shift) * -100%));
+    background: var(--color-bg);
+    font-size: var(--text-s);
+    font-weight: var(--weight-bold);
+    line-height: var(--leading-snug);
+    white-space: nowrap;
+  }
+
+  .is-below .label {
+    top: calc(100% - 8px + var(--push, 0px));
+    bottom: auto;
+  }
+
+  /* Место под кнопку занято всегда, чтобы текст ниже не прыгал. */
+  .reset {
+    margin-top: var(--space-m);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: var(--text-s);
+    line-height: var(--leading-snug);
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+    text-underline-offset: calc(0.16em + 2px);
+    cursor: pointer;
+    visibility: hidden;
+  }
+
+  .is-moved .reset {
+    visibility: visible;
+  }
+
+  .reset:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .params {
+    display: block;
+    width: 100%;
+    margin-top: var(--space-s);
+    padding: var(--space-xs);
+    border: 1px dashed var(--color-rule);
+    background: none;
+    color: inherit;
+    font-size: var(--text-xs);
+    line-height: var(--leading-snug);
+    text-align: left;
+    white-space: pre-line;
+    cursor: copy;
+  }
+
+  figcaption {
+    text-align: center;
+  }
+</style>
+
+<script>
+  import { labelShift, type Point } from '../utils/lifeTriangle';
+
+  // До самого края не пускаем: кружок и подпись должны оставаться на экране.
+  const MIN = 4;
+  const MAX = 96;
+  const STEP = 1;
+  const BIG_STEP = 5;
+
+  const ARROWS: Record<string, Point> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
+
+  const clamp = (value: number) => Math.min(MAX, Math.max(MIN, value));
+
+  const overlap = (a: DOMRect, b: DOMRect) =>
+    a.left < b.right &&
+    b.left < a.right &&
+    a.top < b.bottom &&
+    b.top < a.bottom;
+
+  class LifeTriangle extends HTMLElement {
+    field!: HTMLElement;
+    shape!: SVGPolygonElement;
+    middle!: HTMLElement;
+    vertices: HTMLElement[] = [];
+    points: Point[] = [];
+    initial: Point[] = [];
+    observer?: ResizeObserver;
+
+    connectedCallback() {
+      this.field = this.querySelector<HTMLElement>('.field')!;
+      this.shape = this.querySelector<SVGPolygonElement>('.shape')!;
+      this.middle = this.querySelector<HTMLElement>('.middle')!;
+      this.vertices = [...this.querySelectorAll<HTMLElement>('.vertex')];
+
+      this.points = this.vertices.map((vertex) => [
+        Number(vertex.style.getPropertyValue('--x')),
+        Number(vertex.style.getPropertyValue('--y')),
+      ]);
+      this.initial = [...this.points];
+
+      this.listen();
+
+      this.querySelector('.reset')!.addEventListener('click', () => {
+        this.points = [...this.initial];
+        this.draw();
+        // Кнопка сейчас спрячется, фокус не должен пропасть вместе с ней.
+        this.vertices[0].focus({ preventScroll: true });
+      });
+
+      const params = this.querySelector<HTMLElement>('.params');
+      params?.addEventListener('click', () => {
+        void navigator.clipboard?.writeText(params.innerText.trim());
+      });
+
+      // Подписи расставляем по их настоящим размерам, а те меняются вместе
+      // с шириной экрана и после загрузки шрифта.
+      this.observer = new ResizeObserver(() => this.draw());
+      this.observer.observe(this.field);
+      this.vertices.forEach((vertex) =>
+        this.observer!.observe(vertex.querySelector('.label')!),
+      );
+    }
+
+    disconnectedCallback() {
+      this.observer?.disconnect();
+    }
+
+    listen() {
+      // Где внутри кружка схватились: иначе вершина прыгнет центром под палец.
+      let drag: { index: number; grab: Point } | null = null;
+
+      this.field.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0 || !event.isPrimary) return;
+
+        const target = event.target as HTMLElement;
+        const pressed = target.closest<HTMLElement>('.vertex');
+        if (!pressed) return;
+
+        const field = this.field.getBoundingClientRect();
+        const offsets = this.points.map(([x, y]): Point => [
+          event.clientX - field.left - (x / 100) * field.width,
+          event.clientY - field.top - (y / 100) * field.height,
+        ]);
+
+        // Кнопки больше кружков, и у сошедшихся вершин они лежат внахлёст:
+        // берём ту, чей центр ближе, а не ту, что оказалась сверху.
+        let index = this.vertices.indexOf(pressed);
+        if (target === pressed) {
+          const distances = offsets.map(([x, y]) => Math.hypot(x, y));
+          index = distances.indexOf(Math.min(...distances));
+        }
+
+        drag = { index, grab: offsets[index] };
+        this.field.setPointerCapture(event.pointerId);
+        this.vertices[index].classList.add('is-dragging');
+        this.field.classList.add('is-dragging');
+      });
+
+      this.field.addEventListener('pointermove', (event) => {
+        if (!drag || !event.isPrimary) return;
+
+        const field = this.field.getBoundingClientRect();
+        this.move(drag.index, [
+          ((event.clientX - field.left - drag.grab[0]) / field.width) * 100,
+          ((event.clientY - field.top - drag.grab[1]) / field.height) * 100,
+        ]);
+      });
+
+      this.field.addEventListener('lostpointercapture', () => {
+        if (!drag) return;
+
+        this.vertices[drag.index].classList.remove('is-dragging');
+        this.field.classList.remove('is-dragging');
+        drag = null;
+      });
+
+      this.vertices.forEach((vertex, index) => {
+        vertex.addEventListener('keydown', (event) => {
+          const arrow = ARROWS[event.key];
+          if (!arrow) return;
+
+          event.preventDefault();
+          const step = event.shiftKey ? BIG_STEP : STEP;
+          const [x, y] = this.points[index];
+          this.move(index, [x + arrow[0] * step, y + arrow[1] * step]);
+        });
+      });
+    }
+
+    move(index: number, [x, y]: Point) {
+      this.points[index] = [clamp(x), clamp(y)];
+      this.draw();
+    }
+
+    draw() {
+      const { points, vertices } = this;
+      const x = points.reduce((sum, point) => sum + point[0], 0) / 3;
+      const y = points.reduce((sum, point) => sum + point[1], 0) / 3;
+
+      this.shape.setAttribute('points', points.join(' '));
+      this.middle.style.setProperty('--x', String(x));
+      this.middle.style.setProperty('--y', String(y));
+
+      vertices.forEach((vertex, index) => {
+        vertex.style.setProperty('--x', String(points[index][0]));
+        vertex.style.setProperty('--y', String(points[index][1]));
+      });
+
+      this.placeLabels([x, y]);
+
+      this.classList.toggle(
+        'is-moved',
+        points.some((point, index) => point !== this.initial[index]),
+      );
+
+      const params = this.querySelector('.params code');
+      if (params) {
+        params.textContent = vertices
+          .map(
+            (vertex, index) =>
+              `${vertex.dataset.name}={[${points[index].map(Math.round).join(', ')}]}`,
+          )
+          .join('\n');
+      }
+    }
+
+    // Подпись стоит снаружи треугольника. Когда вершины сходятся, подписи
+    // складываются стопкой: каждая отъезжает от уже занятых мест.
+    placeLabels(middle: Point) {
+      const taken = this.vertices.map((vertex) => {
+        const box = vertex.getBoundingClientRect();
+        const inset = box.width / 4;
+        return new DOMRect(
+          box.x + inset,
+          box.y + inset,
+          box.width - inset * 2,
+          box.height - inset * 2,
+        );
+      });
+
+      // Начинаем с крайних, чтобы стопка росла наружу.
+      const order = this.vertices
+        .map((_, index) => index)
+        .sort(
+          (a, b) =>
+            Math.abs(this.points[b][1] - middle[1]) -
+            Math.abs(this.points[a][1] - middle[1]),
+        );
+
+      order.forEach((index) => {
+        const vertex = this.vertices[index];
+        const label = vertex.querySelector<HTMLElement>('.label')!;
+        const below = this.points[index][1] > middle[1];
+
+        vertex.classList.toggle('is-below', below);
+        label.style.setProperty('--push', '0px');
+        vertex.style.setProperty(
+          '--shift',
+          String(
+            labelShift(
+              this.points[index],
+              middle,
+              (label.offsetWidth / this.field.offsetWidth) * 100,
+            ),
+          ),
+        );
+
+        const box = label.getBoundingClientRect();
+        let push = 0;
+        const placed = () =>
+          new DOMRect(
+            box.x,
+            box.y + (below ? push : -push),
+            box.width,
+            box.height,
+          );
+
+        // Каждый шаг уводит за одно препятствие, а их всего пять.
+        for (let step = 0; step < 5; step += 1) {
+          const now = placed();
+          const hit = taken.find((other) => overlap(now, other));
+          if (!hit) break;
+          push += below ? hit.bottom - now.top : now.bottom - hit.top;
+        }
+
+        label.style.setProperty('--push', `${push}px`);
+        taken.push(placed());
+      });
+    }
+  }
+
+  customElements.define('life-triangle', LifeTriangle);
+</script>

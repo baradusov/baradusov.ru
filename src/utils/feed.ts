@@ -52,6 +52,8 @@ export async function buildFeed(context: APIContext, options: Options) {
     );
 
     return sanitize(html, {
+      // Интерактивное без скриптов — просто россыпь подписей.
+      exclusiveFilter: ({ attribs }) => 'data-feed-skip' in attribs,
       allowedTags: sanitize.defaults.allowedTags.concat([
         'img',
         'picture',

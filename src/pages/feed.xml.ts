@@ -44,6 +44,8 @@ export const GET: APIRoute = async (context) => {
         pubDate: post.data.created,
         link: `/posts/${post.id}/`,
         description: sanitize(html, {
+          // Интерактивное без скриптов — просто россыпь подписей.
+          exclusiveFilter: ({ attribs }) => 'data-feed-skip' in attribs,
           allowedTags: sanitize.defaults.allowedTags.concat([
             'img',
             'picture',
